@@ -76,6 +76,17 @@
 
 .bulk-check{width:16px;height:16px;accent-color:#52ff62;cursor:pointer;margin:0}
 
+
+/* Compact records: keep action buttons together, scroll table on narrow screens. */
+.table-wrap td{padding:5px 8px!important;vertical-align:middle;line-height:1.2}
+.table-wrap th{padding:7px 8px!important}
+.table-wrap td:last-child{white-space:nowrap}
+.table-wrap .actions{display:inline-flex;flex-wrap:nowrap;align-items:center;gap:4px}
+.table-wrap .actions .btn{padding:4px 7px;min-height:0;line-height:1.2}
+#oneTable .sale-toggle{flex-direction:row;align-items:center;gap:4px}
+#oneTable td:nth-child(6){white-space:nowrap}
+.dashboard-grid{grid-template-columns:1.25fr 1fr}
+@media(max-width:950px){.dashboard-grid{grid-template-columns:1fr}}
 </style>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
@@ -119,7 +130,6 @@
       <nav id="nav" class="nav-scroll">
         <div class="nav-group-title">OPERATIONS</div>
         <button data-page="dashboard" class="nav-item active"><span class="nav-icon">◇</span>Dashboard</button>
-        <button data-page="todo" class="nav-item"><span class="nav-icon">✓</span>Admin To-Do</button>
 
         <div class="nav-group-title">RECORDS</div>
         <button data-page="businesses" class="nav-item"><span class="nav-icon">▦</span>Business Owners</button>
@@ -130,10 +140,8 @@
         <button data-page="spawncodes" class="nav-item"><span class="nav-icon">⌘</span>Spawn Codes</button>
         <button data-page="tcodes" class="nav-item"><span class="nav-icon">T</span>T/Codes</button>
         <button data-page="f9" class="nav-item"><span class="nav-icon">◉</span>F9</button>
-        <button data-page="coins" class="nav-item"><span class="nav-icon">✓</span>Coin Collection</button>
 
         <div class="nav-group-title">SERVER</div>
-        <button data-page="training" class="nav-item"><span class="nav-icon">△</span>Staff Training</button>
         <button data-page="staff" class="nav-item"><span class="nav-icon">◎</span>Staff Management</button>
 
         <div class="nav-group-title owner-only hidden">SYSTEM</div>
@@ -184,14 +192,14 @@ const sb = configured ? supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANO
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
-const state = { user:null, profile:null, page:'dashboard', spawnCategory:'All', oneType:'All', f9Type:'All', f9Cost:'All', housingTier:'All', coinFilter:'outstanding' };
+const state = { user:null, profile:null, page:'dashboard', spawnCategory:'All', oneType:'All', f9Type:'All', f9Cost:'All', housingTier:'All' };
 const SPAWN_CATEGORIES = ['Bike','Truck','LEO / EMS','Car / SUV','Items'];
 const ONE_TYPES = ['1of1 guns','1of1 vehicles','Clothing-Addin','Chain-Addin','Business Purchase','Faction','LEO','Other'];
 const HOUSING_TIERS = ['Tier 1','Tier 2','Tier 3','MLO'];
 const STAFF_RANKS = ['NHRP Owner','Executive Director','Server Director','Senior Administrator','Administrator','Moderator','Support Staff'];
 const STAFF_STATUSES = ['Active','LOA','Inactive','Terminated','Turned in roles','Promoted','Demoted','Hired On'];
 const ROLE_LABELS = {owner:'Owner',executive:'Executive',director:'Director',admin:'Admin',business_manager:'Business Manager',developer:'Developer',viewer:'Viewer'};
-const APP_TABLES = ['businesses','factions','bans','spawn_codes','t_codes','one_of_ones','f9_items','staff','staff_training','payments','housing','admin_todos','activity_check_history','app_categories','coin_collections'];
+const APP_TABLES = ['businesses','factions','bans','spawn_codes','t_codes','one_of_ones','f9_items','staff','payments','housing','activity_check_history','app_categories'];
 const SYSTEM_PAGES = new Set(['backup','users','audit','settings']);
 const CATEGORY_DEFAULTS = {
   payment_category: [],
@@ -214,7 +222,6 @@ const CATEGORY_TARGETS = {
   spawn_category:{table:'spawn_codes',column:'category',label:'Spawn Code Categories'},
   f9_type:{table:'f9_items',column:'type',label:'F9 Categories'},
   staff_rank:{table:'staff',column:'rank',label:'Staff Rank Categories'},
-  training_name:{table:'staff_training',column:'training_name',label:'Training Categories'},
   tcode_category:{table:'t_codes',column:'category',label:'T/Code Categories'}
 };
 
@@ -250,9 +257,9 @@ function addDaysIso(v,days){const base=normalizeDate(v,today());const d=new Date
 function money(v){return Number(v||0).toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2});}
 function role(){return state.profile?.role||'viewer';}
 function roleLabel(v){return ROLE_LABELS[v]||v||'Viewer';}
-function canWrite(){return ['owner','executive','director','admin','business_manager','developer'].includes(role());}
-function canDelete(){return ['owner','executive'].includes(role());}
-function ownerOnly(){return ['owner','executive'].includes(role());}
+function canWrite(){return state.profile?.active===true && ['owner','executive','director','admin','business_manager','developer'].includes(role());}
+function canDelete(){return state.profile?.active===true && ['owner','executive'].includes(role());}
+function ownerOnly(){return state.profile?.active===true && ['owner','executive'].includes(role());}
 function openModal(html){$('#modalContent').innerHTML=html;$('#modal').classList.remove('hidden');}
 function closeModal(){$('#modal').classList.add('hidden');}
 function setHead(title,sub){$('#pageTitle').textContent=title;$('#pageSubtitle').textContent=sub;}
@@ -265,13 +272,15 @@ function formObj(form){const fd=new FormData(form),o={};for(const [k,v] of fd.en
 function panel(title,kicker,body,buttons=''){return `<div class="panel"><div class="panel-head"><div><div class="panel-kicker">${esc(kicker||'NHRP')}</div><h2>${esc(title)}</h2></div><div class="toolbar">${buttons}</div></div>${body}</div>`;}
 function cellText(v){const el=document.createElement('div');el.innerHTML=String(v??'');return (el.textContent||'').trim();}
 function copyableCell(v){const text=cellText(v);if(!text||text==='—')return v??'—';return `<span class="copy-value">${v??'—'}<button type="button" class="copy-btn" data-copy="${esc(text)}" onclick="event.stopPropagation();copyText(this.dataset.copy)">Copy</button></span>`;}
-function table(headers,rows){const copyCols=new Set(['Spawn Code','Discord ID','Code']);return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${headers.map((h,i)=>`<td>${copyCols.has(String(h).trim())?copyableCell(r[i]):(r[i]??'—')}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="empty">No records found.</td></tr>`}</tbody></table></div>`;}
+function table(headers,rows){const copyCols=new Set(['Spawn Code','Discord ID','Code','Job Code']);return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${headers.map((h,i)=>`<td>${copyCols.has(String(h).trim())?copyableCell(r[i]):(r[i]??'—')}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="empty">No records found.</td></tr>`}</tbody></table></div>`;}
 function stat(icon,label,value,sub){return `<div class="stat-card"><div class="stat-icon">${icon}</div><div class="stat-value">${esc(value)}</div><div class="stat-label">${esc(label)}</div><div class="stat-sub">${esc(sub)}</div></div>`;}
 function standardActions(tableName,id,editFn){const edit=canWrite()?`<button class="btn secondary small" onclick="${editFn}('${id}')">Edit</button>`:'';const del=canDelete()?`<button class="btn danger small" onclick="deleteRow('${tableName}','${id}')">Delete</button>`:'';return edit||del?`<div class="actions">${edit}${del}</div>`:'';}
 
 const SCREENSHOT_BUCKET='nhrp-screenshots';
-function screenshotLink(url,label='View'){return url?`<a class="clickable" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>`:'—';}
+function safeScreenshotUrl(value){try{const u=new URL(value);return u.protocol==='https:'?u.href:'';}catch(_){return '';}}
+function screenshotLink(url,label='View'){url=safeScreenshotUrl(url);return url?`<a class="clickable" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>`:'—';}
 function screenshotDropField(id,current=''){
+  current=safeScreenshotUrl(current);
   return `<label class="full">Screenshot<div id="${esc(id)}" class="screenshot-drop ${current?'has-image':''}" tabindex="0">
     <input class="screenshot-file" type="file" accept="image/*" hidden>
     <input class="screenshot-url" type="hidden" name="screenshot_url" value="${esc(current||'')}">
@@ -281,7 +290,9 @@ function screenshotDropField(id,current=''){
   </div></label>`;
 }
 async function uploadScreenshot(file,folder){
-  if(!file||!file.type?.startsWith('image/'))throw new Error('Please choose an image file.');
+  if(!canWrite())throw new Error('Write permission required.');
+  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('Choose a PNG, JPEG or WebP image.');
+  if(file.size>10*1024*1024)throw new Error('Screenshot must be 10 MB or smaller.');
   const safe=(file.name||'screenshot.png').replace(/[^a-zA-Z0-9._-]+/g,'_');
   const path=`${folder}/${state.user?.id||'user'}/${Date.now()}_${safe}`;
   const {error}=await sb.storage.from(SCREENSHOT_BUCKET).upload(path,file,{cacheControl:'3600',upsert:false,contentType:file.type});
@@ -293,7 +304,7 @@ function initScreenshotDrop(id,folder){
   const box=document.getElementById(id); if(!box)return;
   const input=box.querySelector('.screenshot-file'), hidden=box.querySelector('.screenshot-url'), preview=box.querySelector('.screenshot-preview'), remove=box.querySelector('.screenshot-remove'), copy=box.querySelector('.screenshot-drop-copy');
   const idleCopy=()=>{copy.innerHTML='<b>Hover Here + Ctrl+V</b><span>No click needed • You can also drag/drop an image • PNG / JPG / WEBP</span>';};
-  const setPreview=url=>{hidden.value=url||'';box.classList.toggle('has-image',!!url);remove.classList.toggle('hidden',!url);preview.innerHTML=url?`<img src="${esc(url)}" alt="Screenshot preview"><a href="${esc(url)}" target="_blank" rel="noopener">Open screenshot</a>`:'';};
+  const setPreview=url=>{url=safeScreenshotUrl(url);hidden.value=url||'';box.classList.toggle('has-image',!!url);remove.classList.toggle('hidden',!url);preview.innerHTML=url?`<img src="${esc(url)}" alt="Screenshot preview"><a href="${esc(url)}" target="_blank" rel="noopener">Open screenshot</a>`:'';};
   const handle=async file=>{if(!file)return;copy.innerHTML='<b>Uploading screenshot...</b><span>Please wait</span>';try{const url=await uploadScreenshot(file,folder);setPreview(url);toast('Screenshot uploaded');}catch(err){toast(err.message||'Screenshot upload failed');}finally{idleCopy();input.value='';}};
   const pastedImage=e=>{const items=[...(e.clipboardData?.items||[])];for(const item of items){if(item.kind==='file'&&item.type?.startsWith('image/'))return item.getAsFile();}return [...(e.clipboardData?.files||[])].find(f=>f.type?.startsWith('image/'))||null;};
   const pasteHandler=e=>{const file=pastedImage(e);if(file){e.preventDefault();e.stopPropagation();handle(file);}};
@@ -376,8 +387,9 @@ window.activityCheckForm=async(type,id)=>{
 window.activityHistory=async(type,id)=>{const {data=[],error}=await sb.from('activity_check_history').select('*').eq('entity_type',type).eq('entity_id',id).order('check_date',{ascending:false});if(error)return toast(error.message);openModal(`<h3>Activity Check History</h3>${table(type==='business'?['Date Checked','Total Hours','Status','Notes']:['Date Checked','Status','Notes'],data.map(r=>type==='business'?[dateOnly(r.check_date),Number(r.total_hours_worked||0).toFixed(1),badge(r.status,r.status==='Inactive'?'danger':r.status==='Review'?'warn':''),esc(r.notes||'—')]:[dateOnly(r.check_date),badge(r.status,r.status==='Inactive'?'danger':r.status==='Review'?'warn':''),esc(r.notes||'—')]))}`);};
 
 async function render(){
+  if(!state.user||state.profile?.active!==true)return;
   if(SYSTEM_PAGES.has(state.page)&&!ownerOnly()){state.page='dashboard';$$('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.page==='dashboard'));toast('Owner / Executive access only');}
-  const pages={dashboard:renderDashboard,todo:renderTodos,businesses:renderBusinesses,oneofones:renderOneOfOnes,coins:renderCoinCollection,housing:renderHousing,factions:renderFactions,training:renderTraining,bans:renderBans,spawncodes:renderSpawnCodes,tcodes:renderTCodes,f9:renderF9,staff:renderStaff,backup:renderBackup,users:renderUsers,audit:renderAudit,settings:renderSettings};
+  const pages={dashboard:renderDashboard,businesses:renderBusinesses,oneofones:renderOneOfOnes,housing:renderHousing,factions:renderFactions,bans:renderBans,spawncodes:renderSpawnCodes,tcodes:renderTCodes,f9:renderF9,staff:renderStaff,backup:renderBackup,users:renderUsers,audit:renderAudit,settings:renderSettings};
   await (pages[state.page]||renderDashboard)();
 }
 
@@ -396,20 +408,16 @@ function auditTitle(r){const d=r.details||{};if(r.action==='activity_check')retu
 
 async function renderDashboard(){
   setHead('Dashboard','New Horizons Role Play management overview');
-  const since7=new Date(Date.now()-7*86400000).toISOString().slice(0,10);
-  const [activeStaff,trainings,housing,ones,bans,openTasks,businesses,factions,spawnCodes,tCodes,f9Items,coinOpen,due] = await Promise.all([
+  const [activeStaff,housing,ones,bans,businesses,factions,spawnCodes,tCodes,f9Items,due] = await Promise.all([
     count('staff',q=>q.eq('status','Active')),
-    count('staff_training',q=>q.gte('training_date',since7)),
     count('housing'),
     count('one_of_ones'),
     count('bans'),
-    count('admin_todos',q=>q.not('status','in','("Done","Completed")')),
     count('businesses'),
     count('factions'),
     count('spawn_codes'),
     count('t_codes'),
     count('f9_items'),
-    count('coin_collections',q=>q.eq('collected',false)),
     getDueChecks()
   ]);
 
@@ -426,7 +434,6 @@ async function renderDashboard(){
     recent=hist.map(r=>({title:`${r.entity_name||r.entity_type} activity check`,sub:`${r.status} • ${datefmt(r.created_at)}`}));
   }
 
-  const {data:tasks=[]}=await sb.from('admin_todos').select('*').not('status','in','("Done","Completed")').order('due_date',{ascending:true}).limit(6);
   const {data:recentBans=[]}=await sb.from('bans').select('*').order('ban_date',{ascending:false}).order('created_at',{ascending:false}).limit(6);
 
   $('#content').innerHTML=`
@@ -434,7 +441,6 @@ async function renderDashboard(){
 
     <div class="panel"><div class="panel-head"><div><div class="panel-kicker">OVERVIEW</div><h2>Server Operations</h2></div><div class="small-note">NHRP-OPS</div></div><div class="stats-grid">
       ${stat('👥','ACTIVE STAFF',activeStaff,'Staff Management')}
-      ${stat('🎓','TRAININGS',trainings,'Last 7 Days')}
       ${stat('🏢','BUSINESSES',businesses,'Tracked')}
       ${stat('◆','1 OF 1',ones,'Registered')}
       ${stat('🏠','HOUSING',housing,'Records')}
@@ -442,9 +448,7 @@ async function renderDashboard(){
       ${stat('⌘','SPAWN CODES',spawnCodes,'Records')}
       ${stat('T','T/CODES',tCodes,'Quick Reference')}
       ${stat('🪙','F9 ITEMS',f9Items,'Coin Shop')}
-      ${stat('✓','COIN COLLECTION',coinOpen,'Outstanding')}
       ${stat('🔨','BAN LOGS',bans,'Total Records')}
-      ${stat('📋','OPEN TASKS',openTasks,'Require Action')}
       ${stat('⏱','CHECKS DUE',due.length,'30-Day Reviews')}
     </div></div>
 
@@ -454,7 +458,6 @@ async function renderDashboard(){
         ${recent.length?recent.slice(0,12).map(x=>`<div class="dash-row"><div><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></div></div>`).join(''):(due.length?'':'<div class="empty">No recent activity.</div>')}
       </div></div>
 
-      <div class="panel dash-panel"><div class="panel-head"><div><div class="panel-kicker">ACTION QUEUE</div><h2>Pending Tasks</h2></div>${badge(tasks.length)}</div><div class="dash-list">${tasks.length?tasks.map(t=>`<div class="dash-row"><div><b>${esc(t.title)}</b><small>${esc(t.assigned_to||'Unassigned')} • Due ${dateOnly(t.due_date)}</small>${t.screenshot_url?`<small>📎 Screenshot attached</small>`:''}</div>${badge(t.priority,t.priority==='Urgent'||t.priority==='High'?'danger':'')}</div>`).join(''):'<div class="empty">No pending tasks.</div>'}</div><button class="btn secondary wide" onclick="goPage('todo')">VIEW ALL TASKS →</button></div>
 
       <div class="panel dash-panel"><div class="panel-head"><div><div class="panel-kicker">SECURITY</div><h2>Recent Bans</h2></div></div><div class="dash-list">${recentBans.length?recentBans.map(b=>`<div class="dash-row"><div><b>${esc(b.player_name)}</b><small>${esc(b.reason)} • ${dateOnly(b.ban_date)}</small></div></div>`).join(''):'<div class="empty">No ban records.</div>'}</div><button class="btn secondary wide" onclick="goPage('bans')">VIEW BAN LOGS →</button></div>
     </div>
@@ -468,20 +471,8 @@ async function renderDashboard(){
       <button class="quick-btn" onclick="goPage('spawncodes')"><span>⌘</span>Spawn Codes</button>
       <button class="quick-btn" onclick="goPage('tcodes')"><span>T</span>T/Codes</button>
       <button class="quick-btn" onclick="goPage('f9')"><span>🪙</span>F9</button>
-      <button class="quick-btn" onclick="goPage('coins')"><span>✓</span>Coin Collection</button>
-      <button class="quick-btn" onclick="goPage('training')"><span>🎓</span>Staff Training</button>
-      <button class="quick-btn" onclick="goPage('todo')"><span>✓</span>Admin To-Do</button>
     </div></div>`;
 }
-
-async function renderTodos(){
-  setHead('Admin To-Do','Manage administrative tasks, priorities, assignments, and screenshots');const {data=[]}=await sb.from('admin_todos').select('*').order('due_date',{ascending:true});
-  const cols=[['To Do',['Open','To Do']],['In Progress',['In Progress']],['Done',['Done','Completed']]];
-  $('#content').innerHTML=panel('Admin To-Do','OPERATIONS',`<div class="toolbar" style="margin-bottom:14px">${canWrite()?'<button class="btn primary" onclick="todoForm()">+ Add Task</button>':''}<input id="todoSearch" class="input" placeholder="Search tasks..."></div><div class="todo-grid">${cols.map(([label,statuses])=>{const rows=data.filter(r=>statuses.includes(r.status||'Open'));return `<div class="todo-column"><h3>${label}<span class="todo-count">${rows.length}</span></h3>${rows.length?rows.map(t=>`<div class="task-card"><h4>${esc(t.title)}</h4><div class="task-meta">Assigned: ${esc(t.assigned_to||'Unassigned')}<br>Due: ${dateOnly(t.due_date)}<br>Priority: <span class="priority-${String(t.priority||'Normal').toLowerCase()}">${esc(t.priority||'Normal')}</span>${t.notes?`<br>${esc(t.notes)}`:''}${t.screenshot_url?`<br>Screenshot: ${screenshotLink(t.screenshot_url,'Open')}`:''}</div><div class="task-actions">${canWrite()?`<button class="btn secondary small" onclick="todoForm('${t.id}')">Edit</button>${label!=='Done'?`<button class="btn primary small" onclick="setTaskStatus('${t.id}','${label==='To Do'?'In Progress':'Done'}')">${label==='To Do'?'Start':'Complete'}</button>`:''}${canDelete()?`<button class="btn danger small" onclick="deleteRow('admin_todos','${t.id}')">Delete</button>`:''}`:''}</div></div>`).join(''):'<div class="empty">No tasks.</div>'}</div>`;}).join('')}</div>`);
-  $('#todoSearch').oninput=e=>{const q=e.target.value.toLowerCase();$$('.task-card').forEach(c=>c.style.display=c.textContent.toLowerCase().includes(q)?'':'none');};
-}
-window.todoForm=async id=>{let r={status:'To Do',priority:'Normal'};if(id){const {data}=await sb.from('admin_todos').select('*').eq('id',id).single();r=data||r;}openModal(`<h3>${id?'Edit':'Add'} Task</h3><form id="todoForm" class="form-grid">${field('Task','title',r.title,true)}${field('Assigned To','assigned_to',r.assigned_to)}${selectField('Priority','priority',['Low','Normal','High','Urgent'],r.priority||'Normal')}${selectField('Status','status',['To Do','In Progress','Done'],['Open'].includes(r.status)?'To Do':r.status)}${field('Due Date','due_date',dateOnly(r.due_date)==='—'?'':dateOnly(r.due_date),false,'date')}${area('Notes','notes',r.notes)}${screenshotDropField('todoScreenshot',r.screenshot_url)}<div class="full"><button class="btn primary">Save Task</button></div></form>`);initScreenshotDrop('todoScreenshot','admin-todo');$('#todoForm').onsubmit=async e=>{e.preventDefault();const o=formObj(e.target);const res=id?await sb.from('admin_todos').update(o).eq('id',id).select().single():await sb.from('admin_todos').insert({...o,server:'NHRP'}).select().single();if(res.error)return toast(res.error.message);await audit(id?'update':'create','admin_todos',res.data.id,{title:o.title});closeModal();toast('Task saved');renderTodos();};};
-window.setTaskStatus=async(id,status)=>{const {error}=await sb.from('admin_todos').update({status}).eq('id',id);if(error)return toast(error.message);await audit('update','admin_todos',id,{status});renderTodos();};
 
 async function renderBusinesses(){
   setHead('Business Owners','Manage NHRP business ownership records');const {data=[]}=await sb.from('businesses').select('*').order('name');const types=await getCategories('business_type','',data.map(r=>r.type).filter(Boolean));
@@ -496,12 +487,13 @@ async function renderOneOfOnes(){
   setHead('Add-Ins','Manage add-ins, payment details, screenshots, and 30-day activity checks in one record');
   const {data=[]}=await sb.from('one_of_ones').select('*').order('add_date',{ascending:false});
   const oneTypes=await getCategories('one_type');
-  const body=`<div class="toolbar">${canWrite()?'<button class="btn primary" onclick="oneForm()">+ Add Record</button><button class="btn secondary" onclick="importCsvDialog(\'one_of_ones\')">Import CSV</button>':''}<button class="btn secondary" onclick="exportOneOfOnes()">Export CSV</button><button class="btn secondary" onclick="downloadTemplate(\'one_of_ones\')">CSV Template</button>${categoryButton('one_type')}<select id="oneStatusFilter"><option value="all">All Status</option><option value="Active">Active</option><option value="Review">Review</option><option value="Inactive">Inactive</option></select><select id="oneSaleFilter"><option value="all">All Sale Status</option><option value="sale">For Sale Only</option><option value="not_sale">Not For Sale</option></select>${canDelete()?'<button id="oneBulkDeleteBtn" class="btn danger" onclick="bulkDeleteAddins()" disabled>Delete Selected (0)</button>':''}<input id="oneSearch" placeholder="Search name, ID, spawn code, payment method, status, notes..."></div><div class="activity-banner">Add-In Activity Check: Every 30 days</div><div class="subtabs">${['All',...oneTypes].map(t=>`<button class="subtab ${state.oneType===t?'active':''}" onclick="setOneType('${t.replaceAll("'","\\'")}')">${esc(t)}</button>`).join('')}</div><div id="oneTable"></div>`;
+  const body=`<div class="toolbar">${canWrite()?'<button class="btn primary" onclick="oneForm()">+ Add Record</button><button class="btn secondary" onclick="importCsvDialog(\'one_of_ones\')">Import CSV</button>':''}<button class="btn secondary" onclick="exportOneOfOnes()">Export CSV</button><button class="btn secondary" onclick="downloadTemplate(\'one_of_ones\')">CSV Template</button>${categoryButton('one_type')}<select id="oneStatusFilter"><option value="all">All Status</option><option value="Active">Active</option><option value="Review">Review</option><option value="Inactive">Inactive</option></select><select id="oneSaleFilter"><option value="all">All Sale Status</option><option value="sale">For Sale Only</option><option value="not_sale">Not For Sale</option></select>${canDelete()?'<button id="oneBulkDeleteBtn" class="btn danger" onclick="bulkDeleteAddins()" disabled>Delete Selected (0)</button>':''}<input id="oneSearch" placeholder="Search name, ID, spawn code, payment method, status, notes..."></div><div class="activity-banner">Add-In Activity Check: Every 30 days</div><div class="subtabs">${['All',...oneTypes].map(t=>`<button class="subtab ${state.oneType===t?'active':''}" data-type="${esc(t)}" onclick="setOneType(this.dataset.type)">${esc(t)}</button>`).join('')}</div><div id="oneTable"></div>`;
   $('#content').innerHTML=panel('Add-Ins','RECORDS',body);
   const draw=()=>{const q=$('#oneSearch').value.toLowerCase();const statusFilter=$('#oneStatusFilter').value;const saleFilter=$('#oneSaleFilter').value;const rows=data.filter(r=>(state.oneType==='All'||r.type===state.oneType)&&(statusFilter==='all'||r.status===statusFilter)&&(saleFilter==='all'||(saleFilter==='sale'?!!r.for_sale:!r.for_sale))&&(!q||[r.discord_name,r.discord_id,r.spawn_code,r.type,r.payment_method,r.amount,r.status,r.notes].join(' ').toLowerCase().includes(q)));const selectHead=canDelete()?`<input class="bulk-check" type="checkbox" id="oneSelectAll" title="Select all visible">`:'';$('#oneTable').innerHTML=table([selectHead,'Discord Name','Discord ID','Type','Spawn Code','Date','Payment Method','Amount','For Sale','Date Checked','Status','Notes','Screenshot','Activity','Actions'],rows.map(r=>[canDelete()?`<input class="bulk-check one-row-check" type="checkbox" data-id="${r.id}" onchange="updateAddinBulkDelete()">`:'',esc(r.discord_name),code(r.discord_id),esc(r.type),code(r.spawn_code),dateOnly(r.add_date),esc(r.payment_method||'—'),r.amount==null?'—':`$${money(r.amount)}`,canWrite()?`<label class="sale-toggle"><input type="checkbox" ${r.for_sale?'checked':''} onchange="toggleAddinForSale('${r.id}',this.checked)"><span>${r.for_sale?'For Sale':'No'}</span></label>`:(r.for_sale?'<span class="sale-badge">FOR SALE</span>':'—'),dateOnly(r.last_activity_check),badge(r.status,r.status==='Inactive'?'danger':r.status==='Review'?'warn':''),esc(r.notes||'—'),screenshotLink(r.screenshot_url),activityBadge(r),`<div class="actions">${canWrite()?`<button class="btn primary small" onclick="activityCheckForm('one_of_one','${r.id}')">Check</button>`:''}<button class="btn secondary small" onclick="activityHistory('one_of_one','${r.id}')">History</button>${standardActions('one_of_ones',r.id,'oneForm')}</div>`]));if(canDelete()){const all=$('#oneSelectAll');if(all)all.onchange=()=>{document.querySelectorAll('.one-row-check').forEach(cb=>cb.checked=all.checked);updateAddinBulkDelete();};updateAddinBulkDelete();}};$('#oneSearch').oninput=draw;$('#oneStatusFilter').onchange=draw;$('#oneSaleFilter').onchange=draw;draw();
 }
 window.setOneType=t=>{state.oneType=t;renderOneOfOnes();};
 window.toggleAddinForSale=async(id,checked)=>{
+  if(!canWrite())return toast('Write permission required');
   const {error}=await sb.from('one_of_ones').update({for_sale:!!checked}).eq('id',id);
   if(error){toast(error.message);return renderOneOfOnes();}
   await audit('update','one_of_one',id,{for_sale:!!checked});
@@ -542,28 +534,6 @@ window.exportOneOfOnes=async()=>{const {data=[]}=await sb.from('one_of_ones').se
 
 
 
-async function renderCoinCollection(){
-  setHead('Coin Collection','Track coin balances and mark each account collected');
-  const {data=[]}=await sb.from('coin_collections').select('*').order('total_coins',{ascending:false}).order('username');
-  const totalCoins=data.reduce((s,r)=>s+Number(r.total_coins||0),0);
-  const collected=data.filter(r=>r.collected);
-  const collectedCoins=collected.reduce((s,r)=>s+Number(r.total_coins||0),0);
-  const outstandingCoins=totalCoins-collectedCoins;
-  const body=`<div class="stats-grid coin-stats">
-      ${stat('👤','ACCOUNTS',data.length,'Total')}
-      ${stat('🪙','TOTAL COINS',totalCoins.toLocaleString(),'All Accounts')}
-      ${stat('✓','COLLECTED',collected.length,`${collectedCoins.toLocaleString()} Coins`)}
-      ${stat('○','OUTSTANDING',data.length-collected.length,`${outstandingCoins.toLocaleString()} Coins`)}
-    </div>
-    <div class="table-controls"><div class="toolbar">${canWrite()?'<button class="btn secondary" onclick="importCsvDialog(\'coin_collections\')">Import CSV</button>':''}<button class="btn secondary" onclick="exportCoinCollection()">Export CSV</button><button class="btn secondary" onclick="downloadTemplate(\'coin_collections\')">CSV Template</button></div>
-    <div class="filter-row"><select id="coinStatus"><option value="outstanding" ${state.coinFilter==='outstanding'?'selected':''}>Outstanding</option><option value="collected" ${state.coinFilter==='collected'?'selected':''}>Collected</option><option value="all" ${state.coinFilter==='all'?'selected':''}>All</option></select><input id="coinSearch" placeholder="Search username..."></div></div>
-    <div id="coinTable"></div>`;
-  $('#content').innerHTML=panel('Coin Collection','RECORDS',body);
-  const draw=()=>{const q=$('#coinSearch').value.toLowerCase();const filter=$('#coinStatus').value;state.coinFilter=filter;const rows=data.filter(r=>(filter==='all'||(filter==='collected'?r.collected:!r.collected))&&(!q||String(r.username||'').toLowerCase().includes(q)));$('#coinTable').innerHTML=table(['Username','Total Coins','Collected'],rows.map(r=>[esc(r.username),Number(r.total_coins||0).toLocaleString(),`<label class="coin-check"><input type="checkbox" ${r.collected?'checked':''} ${canWrite()?'':'disabled'} onchange="toggleCoinCollected('${r.id}',this.checked)"><span>${r.collected?'Collected':'Outstanding'}</span></label>`]))};$('#coinSearch').oninput=draw;$('#coinStatus').onchange=draw;draw();
-}
-window.toggleCoinCollected=async(id,checked)=>{if(!canWrite())return toast('Write permission required');const update={collected:!!checked,collected_at:checked?new Date().toISOString():null,collected_by:checked?state.user.id:null};const {error}=await sb.from('coin_collections').update(update).eq('id',id);if(error)return toast(error.message);await audit('update','coin_collection',id,{collected:!!checked});toast(checked?'Marked collected':'Marked outstanding');renderCoinCollection();};
-window.exportCoinCollection=async()=>{const {data=[]}=await sb.from('coin_collections').select('*').order('total_coins',{ascending:false}).order('username');downloadCsv('nhrp_coin_collection.csv',['Username','Total Coins','Collected'],data.map(r=>[r.username,r.total_coins,r.collected?'Yes':'No']));};
-
 async function renderHousing(){
   setHead('Housing','Manage housing records and 30-day activity checks');const {data=[]}=await sb.from('housing').select('*').order('created_at',{ascending:false});const tiers=await getCategories('housing_tier','',data.map(r=>r.housing_tier).filter(Boolean));
   $('#content').innerHTML=panel('Housing','RECORDS',`<div class="toolbar">${canWrite()?'<button class="btn primary" onclick="housingForm()">+ Add Housing</button><button class="btn secondary" onclick="importCsvDialog(\'housing\')">Import CSV</button>':''}<button class="btn secondary" onclick="exportHousing()">Export CSV</button><button class="btn secondary" onclick="downloadTemplate(\'housing\')">CSV Template</button>${categoryButton('housing_tier')}<select id="housingTierFilter"><option value="All">All Tiers</option>${tiers.map(t=>`<option value="${esc(t)}" ${state.housingTier===t?'selected':''}>${esc(t)}</option>`).join('')}</select><input id="housingSearch" placeholder="Search name, Discord ID, postal..."></div><div class="activity-banner">Housing Activity Check: Every 30 days</div><div id="housingTable"></div>`);
@@ -579,14 +549,6 @@ async function renderFactions(){
 }
 window.factionForm=async id=>{let r={status:'Active',screenshot_url:''};if(id){const {data}=await sb.from('factions').select('*').eq('id',id).single();r=data||r;}const types=await getCategories('faction_type',r.type);openModal(`<h3>${id?'Edit':'Add'} Faction</h3><form id="factionForm" class="form-grid">${field('Faction Name','name',r.name,true)}${selectField('Type','type',types,r.type)}${field('Leader / Discord Name','leader_name',r.leader_name)}${field('Leader Discord ID','leader_discord_id',r.leader_discord_id)}${selectField('Status','status',['Active','Review','Inactive','Closed'],r.status||'Active')}${area('Notes','notes',r.notes)}${screenshotDropField('factionScreenshot',r.screenshot_url)}<div class="full"><button class="btn primary">Save Faction</button></div></form>`);initScreenshotDrop('factionScreenshot','factions');$('#factionForm').onsubmit=async e=>{e.preventDefault();const o=formObj(e.target);o.server='NHRP';if(!id)o.next_activity_check=addDaysIso(today(),30);const res=id?await sb.from('factions').update(o).eq('id',id).select().single():await sb.from('factions').insert(o).select().single();if(res.error)return toast(res.error.message);await audit(id?'update':'create','faction',res.data.id,{name:o.name});closeModal();toast('Faction saved');renderFactions();};};
 window.exportFactions=async()=>{const {data=[]}=await sb.from('factions').select('*').order('name');downloadCsv('nhrp_factions.csv',['Faction Name','Type','Leader Discord Name','Leader Discord ID','Date Checked','Status','Notes','Screenshot'],data.map(r=>[r.name,r.type,r.leader_name,r.leader_discord_id,r.last_activity_check,r.status,r.notes,r.screenshot_url]));};
-
-async function renderTraining(){
-  setHead('Staff Training','Track staff training records');const {data=[]}=await sb.from('staff_training').select('*').order('training_date',{ascending:false});const trainings=await getCategories('training_name','',data.map(r=>r.training_name).filter(Boolean));
-  $('#content').innerHTML=panel('Staff Training','SERVER',`<div class="toolbar">${canWrite()?'<button class="btn primary" onclick="trainingForm()">+ Add Training</button><button class="btn secondary" onclick="importCsvDialog(\'staff_training\')">Import CSV</button>':''}<button class="btn secondary" onclick="exportTraining()">Export CSV</button>${categoryButton('training_name')}<select id="trainingCategory"><option value="">All Training Categories</option>${trainings.map(x=>`<option>${esc(x)}</option>`).join('')}</select><input id="trainingSearch" placeholder="Search staff, Discord ID, training, trainer..."></div><div id="trainingTable"></div>`);
-  const draw=()=>{const q=$('#trainingSearch').value.toLowerCase(),cat=$('#trainingCategory').value;const rows=data.filter(r=>(!cat||r.training_name===cat)&&(!q||[r.staff_name,r.discord_name,r.discord_id,r.training_name,r.trainer_name].join(' ').toLowerCase().includes(q)));$('#trainingTable').innerHTML=table(['Staff Name','Discord Name','Discord ID','Training','Trainer','Date','Notes','Actions'],rows.map(r=>[esc(r.staff_name),esc(r.discord_name),code(r.discord_id),esc(r.training_name),esc(r.trainer_name),dateOnly(r.training_date),esc(r.notes||'—'),standardActions('staff_training',r.id,'trainingForm')]))};$('#trainingSearch').oninput=draw;$('#trainingCategory').onchange=draw;draw();
-}
-window.trainingForm=async id=>{let r={training_date:today()};if(id){const {data}=await sb.from('staff_training').select('*').eq('id',id).single();r=data||r;}const trainings=await getCategories('training_name',r.training_name);openModal(`<h3>${id?'Edit':'Add'} Training</h3><form id="trainingForm" class="form-grid">${field('Staff Name','staff_name',r.staff_name,true)}${field('Discord Name','discord_name',r.discord_name)}${field('Discord ID','discord_id',r.discord_id)}${selectField('Training','training_name',trainings,r.training_name)}${field('Trainer','trainer_name',r.trainer_name)}${field('Training Date','training_date',dateOnly(r.training_date)==='—'?today():dateOnly(r.training_date),true,'date')}${area('Notes','notes',r.notes)}<div class="full"><button class="btn primary">Save Training</button></div></form>`);$('#trainingForm').onsubmit=async e=>{e.preventDefault();const o=formObj(e.target);const res=id?await sb.from('staff_training').update(o).eq('id',id).select().single():await sb.from('staff_training').insert(o).select().single();if(res.error)return toast(res.error.message);await audit(id?'update':'create','staff_training',res.data.id,{training:o.training_name,name:o.staff_name});closeModal();toast('Training saved');renderTraining();};};
-window.exportTraining=async()=>{const {data=[]}=await sb.from('staff_training').select('*').order('training_date',{ascending:false});downloadCsv('nhrp_staff_training.csv',['Staff Name','Discord Name','Discord ID','Training','Trainer','Training Date','Notes'],data.map(r=>[r.staff_name,r.discord_name,r.discord_id,r.training_name,r.trainer_name,r.training_date,r.notes]));};
 
 async function renderBans(){
   setHead('Ban Logs','Track player bans and disciplinary records');const {data=[]}=await sb.from('bans').select('*').order('ban_date',{ascending:false}).order('created_at',{ascending:false});
@@ -639,8 +601,8 @@ async function renderBackup(){
   setHead('Backup / Restore','Export or restore NHRP Command Center records');if(!ownerOnly())return $('#content').innerHTML='<div class="empty">Access denied.</div>';
   $('#content').innerHTML=panel('Backup / Restore','SYSTEM',`<div class="backup-box"><h3>Full Data Backup</h3><p class="muted">Downloads Businesses, Factions, Bans, Spawn Codes, 1 of 1, F9, Staff, Training, Payments, Housing, To-Dos, and activity history as one JSON file.</p><button class="btn primary" onclick="backupAll()">Download Backup</button></div><div class="backup-box"><h3>Restore Backup</h3><p class="muted">Restore a backup created by this Command Center. Existing IDs are updated; new IDs are inserted.</p><button class="btn secondary" onclick="restoreBackupDialog()">Choose Backup File</button></div>`);
 }
-window.backupAll=async()=>{const data={version:'NHRP-COMBINED-1',created_at:new Date().toISOString(),tables:{}};for(const t of APP_TABLES){const {data:rows=[],error}=await sb.from(t).select('*');if(error)return toast(`Backup failed on ${t}: ${error.message}`);data.tables[t]=rows;}const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`nhrp_command_center_backup_${today()}.json`;a.click();URL.revokeObjectURL(a.href);await audit('backup','system',null,{tables:APP_TABLES.length});toast('Backup downloaded');};
-window.restoreBackupDialog=()=>{const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if(!confirm('Restore this backup into the Command Center?'))return;try{const json=JSON.parse(await file.text());for(const t of APP_TABLES){const rows=json?.tables?.[t];if(!Array.isArray(rows)||!rows.length)continue;const {error}=await sb.from(t).upsert(rows,{onConflict:'id'});if(error)throw new Error(`${t}: ${error.message}`);}await audit('restore','system',null,{file:file.name});toast('Backup restored');renderDashboard();}catch(err){toast(err.message||'Restore failed');}};input.click();};
+window.backupAll=async()=>{if(!ownerOnly())return toast('Access denied');const data={version:'NHRP-COMBINED-1',created_at:new Date().toISOString(),tables:{}};for(const t of APP_TABLES){const {data:rows=[],error}=await sb.from(t).select('*');if(error)return toast(`Backup failed on ${t}: ${error.message}`);data.tables[t]=rows;}const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`nhrp_command_center_backup_${today()}.json`;a.click();URL.revokeObjectURL(a.href);await audit('backup','system',null,{tables:APP_TABLES.length});toast('Backup downloaded');};
+window.restoreBackupDialog=()=>{if(!ownerOnly())return toast('Access denied');const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if(!confirm('Restore this backup into the Command Center?'))return;try{const json=JSON.parse(await file.text());for(const t of APP_TABLES){const rows=json?.tables?.[t];if(!Array.isArray(rows)||!rows.length)continue;const {error}=await sb.from(t).upsert(rows,{onConflict:'id'});if(error)throw new Error(`${t}: ${error.message}`);}await audit('restore','system',null,{file:file.name});toast('Backup restored');renderDashboard();}catch(err){toast(err.message||'Restore failed');}};input.click();};
 
 async function renderAudit(){
   setHead('Audit Log','Who changed what and when');if(!ownerOnly())return $('#content').innerHTML='<div class="empty">Access denied.</div>';const [{data:logs=[]},{data:profiles=[]}]=await Promise.all([sb.from('audit_logs').select('*').order('created_at',{ascending:false}).limit(300),sb.from('profiles').select('id,display_name,discord_name')]);const names=Object.fromEntries(profiles.map(p=>[p.id,p.display_name||p.discord_name||p.id]));$('#content').innerHTML=panel('Audit Log','SYSTEM',table(['When','User','Action','Entity','ID','Details'],logs.map(r=>[datefmt(r.created_at),esc(names[r.user_id]||'Unknown'),esc(r.action),esc(r.entity_type),code(r.entity_id),`<span class="code">${esc(JSON.stringify(r.details||{}))}</span>`])));
@@ -667,6 +629,7 @@ function rowObjects(rows){if(rows.length<2)return[];const h=rows[0].map(normaliz
 function pick(o,...keys){for(const k of keys){const n=normalizeHeader(k);if(o[n]!==undefined&&o[n]!=='')return o[n];}return null;}
 window.importCsvDialog=kind=>{const input=document.createElement('input');input.type='file';input.accept='.csv,text/csv';input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{const rows=rowObjects(parseCsv(await file.text()));if(!rows.length)return toast('CSV has no data rows');await importRows(kind,rows);}catch(err){toast(err.message||'Import failed');}};input.click();};
 async function importRows(kind,rows){
+  if(!canWrite())return toast('Write permission required');
   let payload=[],tableName=kind,onConflict='id';
   if(kind==='spawn_codes'){payload=rows.map(o=>({name:pick(o,'Name'),spawn_code:pick(o,'Spawn Code','Spawncode'),category:pick(o,'Category','Type')||'Car / SUV',pack:pick(o,'Pack / Resource','Pack'),owner_name:pick(o,'Owner'),notes:pick(o,'Notes'),server:'NHRP'})).filter(x=>x.name&&x.spawn_code);tableName='spawn_codes';onConflict='server,spawn_code';}
   else if(kind==='one_of_ones'){payload=rows.map(o=>{const raw=String(pick(o,'Type')||'1of1 vehicles');const added=normalizeDate(pick(o,'Date','Add Date'),today());const checked=normalizeDate(pick(o,'Date Checked','Last Activity Check','Activity Check Date'),null);return{discord_name:pick(o,'Discord Name'),discord_id:pick(o,'Discord ID'),type:raw,spawn_code:pick(o,'Spawn Code','Spawncode'),add_date:added,payment_method:pick(o,'Payment Method'),amount:Number(pick(o,'Amount')||0),for_sale:['yes','true','1','for sale'].includes(String(pick(o,'For Sale','ForSale')||'').trim().toLowerCase()),status:pick(o,'Status')||'Active',last_activity_check:checked,next_activity_check:(pick(o,'Status')||'Active')==='Inactive'?null:addDaysIso(checked||added,30),notes:pick(o,'Notes'),screenshot_url:pick(o,'Screenshot','Screenshot URL')};}).filter(x=>x.discord_name&&x.discord_id&&x.spawn_code);tableName='one_of_ones';onConflict='spawn_code';}
@@ -677,20 +640,40 @@ async function importRows(kind,rows){
   else if(kind==='factions'){payload=rows.map(o=>({name:pick(o,'Faction Name','Name'),type:pick(o,'Type'),leader_name:pick(o,'Leader Discord Name','Leader','Discord Name'),leader_discord_id:pick(o,'Leader Discord ID','Discord ID'),status:pick(o,'Status')||'Active',last_activity_check:normalizeDate(pick(o,'Date Checked'),null),next_activity_check:addDaysIso(normalizeDate(pick(o,'Date Checked'),null)||today(),30),notes:pick(o,'Notes'),screenshot_url:pick(o,'Screenshot','Screenshot URL'),server:'NHRP'})).filter(x=>x.name);tableName='factions';onConflict='id';}
   else if(kind==='bans'){payload=rows.map(o=>({ban_date:normalizeDate(pick(o,'Date of Ban','Ban Date'),today()),player_name:pick(o,'Discord Name / Player','Player','Name'),discord_id:pick(o,'Discord ID'),citizen_id:pick(o,'Citizen ID'),license:pick(o,'License'),reason:pick(o,'Reason')||'Imported Ban',duration_text:pick(o,'Duration')||'Unknown',staff_name:pick(o,'Banned By','Staff')||'Imported',evidence:pick(o,'Evidence'),status:pick(o,'Status')||'Active',server:'NHRP'})).filter(x=>x.player_name);tableName='bans';onConflict='id';}
   else if(kind==='staff'){payload=rows.map(o=>({display_name:pick(o,'Name'),discord_name:pick(o,'Discord Name'),discord_id:pick(o,'Discord ID'),rank:pick(o,'Rank'),status:pick(o,'Status')||'Active',hire_date:normalizeDate(pick(o,'Hire Date'),null),movement_date:normalizeDate(pick(o,'Movement Date'),null),notes:pick(o,'Notes'),server:'NHRP'})).filter(x=>x.display_name);tableName='staff';onConflict='id';}
-  else if(kind==='staff_training'){payload=rows.map(o=>({staff_name:pick(o,'Staff Name','Name'),discord_name:pick(o,'Discord Name'),discord_id:pick(o,'Discord ID'),training_name:pick(o,'Training'),trainer_name:pick(o,'Trainer'),training_date:normalizeDate(pick(o,'Training Date','Date'),today()),notes:pick(o,'Notes')})).filter(x=>x.staff_name&&x.training_name);tableName='staff_training';onConflict='id';}
   else if(kind==='payments'){payload=rows.map(o=>({payer_name:pick(o,'Discord Name','Name')||'Imported',discord_name:pick(o,'Discord Name','Name'),discord_id:pick(o,'Discord ID'),payment_date:normalizeDate(pick(o,'Date'),today()),category:pick(o,'Category'),item_name:pick(o,'Add-In / Item','Item'),payment_method:pick(o,'Payment Method'),amount:Number(pick(o,'Amount')||0),notes:pick(o,'Notes'),screenshot_url:pick(o,'Screenshot','Screenshot URL'),server:'NHRP'})).filter(x=>x.discord_name);tableName='payments';onConflict='id';}
-  else if(kind==='coin_collections'){payload=rows.map(o=>({username:pick(o,'Username','Name'),total_coins:Number(pick(o,'Total Coins','Coins')||0),collected:String(pick(o,'Collected')||'').toLowerCase()==='yes'||String(pick(o,'Collected')||'').toLowerCase()==='true'})).filter(x=>x.username);tableName='coin_collections';onConflict='username';}
   if(!payload.length)return toast('No valid rows found in the CSV.');
-  const {error}=await sb.from(tableName).upsert(payload,{onConflict});if(error)return toast(error.message);await audit('import',tableName,null,{rows:payload.length});toast(`Imported ${payload.length} records`);render();
-}
-window.downloadTemplate=kind=>{const map={t_codes:[['Code','Description','Category'],[['10-4','Acknowledged','General']]],spawn_codes:[['Name','Spawn Code','Category','Pack / Resource','Owner','Notes'],[['Example Vehicle','examplecar','Car / SUV','Pack Name','',''],['Example Item','example_item','Items','Inventory Pack','','']]],one_of_ones:[['Discord Name','Discord ID','Type','Spawn Code','Date','Payment Method','Amount','For Sale','Date Checked','Status','Notes','Screenshot URL'],[['falco_79','123456789','1of1 vehicles','examplecar',today(),'PayPal','100','No','','Active','','']]],coin_collections:[['Username','Total Coins','Collected'],[['ExampleUser','1000','No']]],f9_items:[['Spawn Code','Name','Type','Coin Cost','Screenshot URL'],[['examplecar','Example Car','Cars/SUVs','250','']]],housing:[['Discord Name','Discord ID','Housing Tier','Postal','Price','Date Added','Date Checked','Status','Screenshot URL'],[['falco_79','123456789','Tier 2','123','250000',today(),'','Active','']]],factions:[['Faction Name','Type','Leader Discord Name','Leader Discord ID','Date Checked','Status','Notes','Screenshot URL'],[['Example Faction','Gang','falco_79','123456789','','Active','','']]]};const x=map[kind];if(!x)return;downloadCsv(`${kind}_template.csv`,x[0],x[1]);};
 
-async function globalSearch(q){const like=`%${q}%`,out=[];const defs=[['businesses','name,owner_name,owner_discord_id,job_code','name','Business'],['factions','name,leader_name,leader_discord_id','name','Faction'],['bans','player_name,discord_id,reason','player_name','Ban'],['spawn_codes','name,spawn_code,pack','name','Spawn Code'],['t_codes','code,description,category','code','T/Code'],['one_of_ones','discord_name,discord_id,spawn_code','discord_name','1 of 1'],['f9_items','name,spawn_code,type','name','F9'],['staff','display_name,discord_name,discord_id,rank','display_name','Staff'],['housing','discord_name,owner_name,discord_id,postal','discord_name','Housing'],['coin_collections','username','username','Coin Collection']];for(const [t,cols,title,label] of defs){const {data=[]}=await sb.from(t).select('*').or(cols.split(',').map(c=>`${c}.ilike.${like}`).join(',')).limit(6);data.forEach(r=>out.push({title:r[title]||r.owner_name||'Record',sub:label}));}openModal(`<h3>Search Results</h3><div class="search-results">${out.length?out.map(x=>`<div class="search-result"><strong>${esc(x.title)}</strong><div class="muted">${esc(x.sub)}</div></div>`).join(''):'<div class="empty">No matches.</div>'}</div>`);}
+  // Supabase/Postgres cannot upsert two rows with the same conflict key
+  // in the same command. Clean duplicate keys inside the CSV before import.
+  let duplicateRows=0;
+  if(onConflict && onConflict!=='id'){
+    const keys=String(onConflict).split(',').map(x=>x.trim()).filter(Boolean);
+    const unique=new Map();
+    for(const row of payload){
+      const key=keys.map(k=>String(row[k]??'').trim()).join('||');
+      if(unique.has(key))duplicateRows++;
+      // Keep the LAST matching row from the CSV.
+      unique.set(key,row);
+    }
+    payload=[...unique.values()];
+  }
+
+  const {error}=await sb.from(tableName).upsert(payload,{onConflict});
+  if(error)return toast(error.message);
+  await audit('import',tableName,null,{rows:payload.length,duplicates_skipped:duplicateRows});
+  toast(duplicateRows
+    ? `Imported ${payload.length} records • skipped ${duplicateRows} duplicate row${duplicateRows===1?'':'s'}`
+    : `Imported ${payload.length} records`);
+  render();
+}
+window.downloadTemplate=kind=>{const map={t_codes:[['Code','Description','Category'],[['10-4','Acknowledged','General']]],spawn_codes:[['Name','Spawn Code','Category','Pack / Resource','Owner','Notes'],[['Example Vehicle','examplecar','Car / SUV','Pack Name','',''],['Example Item','example_item','Items','Inventory Pack','','']]],one_of_ones:[['Discord Name','Discord ID','Type','Spawn Code','Date','Payment Method','Amount','For Sale','Date Checked','Status','Notes','Screenshot URL'],[['falco_79','123456789','1of1 vehicles','examplecar',today(),'PayPal','100','No','','Active','','']]],f9_items:[['Spawn Code','Name','Type','Coin Cost','Screenshot URL'],[['examplecar','Example Car','Cars/SUVs','250','']]],housing:[['Discord Name','Discord ID','Housing Tier','Postal','Price','Date Added','Date Checked','Status','Screenshot URL'],[['falco_79','123456789','Tier 2','123','250000',today(),'','Active','']]],factions:[['Faction Name','Type','Leader Discord Name','Leader Discord ID','Date Checked','Status','Notes','Screenshot URL'],[['Example Faction','Gang','falco_79','123456789','','Active','','']]]};const x=map[kind];if(!x)return;downloadCsv(`${kind}_template.csv`,x[0],x[1]);};
+
+async function globalSearch(q){const like=`%${q}%`,out=[];const defs=[['businesses','name,owner_name,owner_discord_id,job_code','name','Business'],['factions','name,leader_name,leader_discord_id','name','Faction'],['bans','player_name,discord_id,reason','player_name','Ban'],['spawn_codes','name,spawn_code,pack','name','Spawn Code'],['t_codes','code,description,category','code','T/Code'],['one_of_ones','discord_name,discord_id,spawn_code','discord_name','1 of 1'],['f9_items','name,spawn_code,type','name','F9'],['staff','display_name,discord_name,discord_id,rank','display_name','Staff'],['housing','discord_name,owner_name,discord_id,postal','discord_name','Housing']];for(const [t,cols,title,label] of defs){const {data=[]}=await sb.from(t).select('*').or(cols.split(',').map(c=>`${c}.ilike.${like}`).join(',')).limit(6);data.forEach(r=>out.push({title:r[title]||r.owner_name||'Record',sub:label}));}openModal(`<h3>Search Results</h3><div class="search-results">${out.length?out.map(x=>`<div class="search-result"><strong>${esc(x.title)}</strong><div class="muted">${esc(x.sub)}</div></div>`).join(''):'<div class="empty">No matches.</div>'}</div>`);}
 
 boot();
 
 </script>
-<div id="deployBuildMarker" style="position:fixed;right:10px;bottom:8px;z-index:99999;font:11px/1.2 Arial,sans-serif;color:#6f7b72;background:rgba(7,12,9,.88);border:1px solid rgba(71,255,126,.22);padding:4px 7px;border-radius:6px;pointer-events:none;">Build 10/04 • Add-In Bulk Delete</div>
-<!-- NHRP_BUILD_2026_09_26_ADDINS_COINS_V3 -->
+<div id="deployBuildMarker" style="position:fixed;right:10px;bottom:8px;z-index:99999;font:11px/1.2 Arial,sans-serif;color:#6f7b72;background:rgba(7,12,9,.88);border:1px solid rgba(71,255,126,.22);padding:4px 7px;border-radius:6px;pointer-events:none;">Build 12/09 • Compact Operations</div>
+<!-- NHRP_BUILD_2026_12_09_COMPACT -->
 </body>
 </html>
